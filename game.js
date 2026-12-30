@@ -1,487 +1,1195 @@
-const canvas = document.getElementById("gameCanvas");
-const ctx = canvas.getContext("2d");
-const scoreValue = document.getElementById("scoreValue");
-const coinValue = document.getElementById("coinValue");
-const xpFill = document.getElementById("xpFill");
-const levelLabel = document.getElementById("levelLabel");
-const introPanel = document.getElementById("introPanel");
-const endPanel = document.getElementById("endPanel");
-const pauseButton = document.getElementById("pauseButton");
-const toast = document.getElementById("toast");
+"use strict";
 
-const game = {
-    state: "ready",
-    width: 0,
-    height: 0,
-    ground: 0,
-    lastTime: 0,
-    elapsed: 0,
-    distance: 0,
-    coins: 0,
-    xp: 0,
-    level: 1,
-    speed: 300,
-    sceneryOffset: 0,
-    obstacleTimer: 1.8,
-    appleTimer: 1.2,
-    coinTimer: 2.3,
-    toastTimer: 0,
-    obstacles: [],
-    apples: [],
-    pickups: [],
-    player: { x: 0, y: 0, velocityY: 0, sliding: false, slideTimer: 0 }
-};
+/* =========================================================
+   WILD RUN — 3D FOREST RANGER ADVENTURE
+   Engine: Babylon.js
+   Controls: Keyboard + Touch
+========================================================= */
 
-function resize() {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    game.width = window.innerWidth;
-    game.height = window.innerHeight;
-    game.ground = game.height - Math.max(82, game.height * 0.15);
-    canvas.width = Math.round(game.width * ratio);
-    canvas.height = Math.round(game.height * ratio);
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    game.player.x = Math.min(170, game.width * 0.2);
-    if (game.player.y === 0 || game.player.y > game.ground - 66) {
-        game.player.y = game.ground - 66;
-        game.player.velocityY = 0;
-    }
-    draw();
-}
+(() => {
+    const $ = (id) => document.getElementById(id);
 
-function roundedRect(x, y, width, height, radius, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(x, y, width, height, radius);
-    ctx.fill();
-}
+    const canvas = $("gameCanvas");
+    const loadingScreen = $("loadingScreen");
+    const loadingText = $("loadingText");
 
-function drawBackground() {
-    const sky = ctx.createLinearGradient(0, 0, 0, game.height);
-    sky.addColorStop(0, "#9bd5c9");
-    sky.addColorStop(0.55, "#dce9b9");
-    sky.addColorStop(1, "#71984f");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, game.width, game.height);
+    if (!canvas) return;
 
-    ctx.fillStyle = "rgba(255, 246, 191, .58)";
-    ctx.beginPath();
-    ctx.arc(game.width * 0.78, game.height * 0.2, 42, 0, Math.PI * 2);
-    ctx.fill();
+    const ui = {
+        intro: $("introPanel"),
+        pause: $("pausePanel"),
+        end: $("endPanel"),
+        start: $("startButton"),
+        restart: $("restartButton"),
+        pauseButton: $("pauseButton"),
+        resume: $("resumeButton"),
+        quit: $("quitButton"),
 
-    drawHill(game.height * 0.61, "#a9c987", 0.0007, 75);
-    drawHill(game.height * 0.69, "#83ad6b", 0.0011, 48);
-    drawTrees();
+        distance: $("distanceValue"),
+        coins: $("coinValue"),
+        score: $("scoreValue"),
+        xp: $("xpFill"),
+        xpLabel: $("xpLabel"),
+        level: $("levelLabel"),
+        health: $("healthValue"),
+        healthFill: $("healthFill"),
 
-    ctx.fillStyle = "#6e8f4e";
-    ctx.fillRect(0, game.ground, game.width, game.height - game.ground);
-    ctx.fillStyle = "#8baa61";
-    ctx.fillRect(0, game.ground, game.width, 7);
-    ctx.fillStyle = "rgba(53, 87, 48, .23)";
-    for (let x = -50 - (game.sceneryOffset % 70); x < game.width + 70; x += 70) {
-        ctx.fillRect(x, game.ground + 26, 34, 3);
-    }
-}
+        mission: $("missionPanel"),
+        missionTitle: $("missionTitle"),
+        missionDescription: $("missionDescription"),
+        missionProgress: $("missionProgress"),
 
-function drawHill(base, color, frequency, amplitude) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(0, game.height);
-    for (let x = 0; x <= game.width + 8; x += 8) {
-        const y = base + Math.sin((x + game.sceneryOffset * 0.13) * frequency) * amplitude
-            + Math.sin((x - game.sceneryOffset * 0.08) * frequency * 2.1) * amplitude * 0.35;
-        ctx.lineTo(x, y);
-    }
-    ctx.lineTo(game.width, game.height);
-    ctx.closePath();
-    ctx.fill();
-}
+        radio: $("radioPanel"),
+        radioMessage: $("radioMessage"),
 
-function drawTrees() {
-    const spacing = 115;
-    const offset = (game.sceneryOffset * 0.22) % spacing;
-    for (let i = -1; i < Math.ceil(game.width / spacing) + 1; i += 1) {
-        const x = i * spacing - offset + 26;
-        const top = game.height * 0.35 + (i % 3) * 13;
-        ctx.fillStyle = "rgba(58, 103, 70, .7)";
-        ctx.fillRect(x - 5, top + 44, 10, game.ground - top - 44);
-        ctx.fillStyle = i % 2 ? "#79a876" : "#6f9d70";
-        ctx.beginPath();
-        ctx.arc(x, top + 34, 30, 0, Math.PI * 2);
-        ctx.arc(x - 18, top + 48, 22, 0, Math.PI * 2);
-        ctx.arc(x + 19, top + 49, 23, 0, Math.PI * 2);
-        ctx.fill();
-    }
-}
+        event: $("eventNotification"),
+        eventTitle: $("eventTitle"),
+        eventMessage: $("eventMessage"),
 
-function drawSnake() {
-    const player = game.player;
-    const sliding = player.sliding;
-    const bodyY = sliding ? game.ground - 30 : player.y + 25;
-    const bodyHeight = sliding ? 22 : 29;
-    const bodyX = player.x + 7;
-    const bodyWidth = sliding ? 83 : 79;
+        toast: $("toast"),
 
-    ctx.fillStyle = "rgba(38, 67, 45, .2)";
-    ctx.beginPath();
-    ctx.ellipse(player.x + 43, game.ground - 3, 49, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
+        finalScore: $("finalScore"),
+        finalCoins: $("finalCoins"),
+        finalDistance: $("finalDistance"),
+        endTitle: $("endTitle"),
+        endMessage: $("endMessage"),
 
-    for (let i = 3; i >= 0; i -= 1) {
-        const x = bodyX + i * 18;
-        const y = bodyY + Math.sin(game.elapsed * 9 + i * 0.8) * (sliding ? 0 : 4);
-        ctx.fillStyle = ["#4c873f", "#579747", "#62a94d", "#73ba56"][i];
-        ctx.beginPath();
-        ctx.ellipse(x, y, sliding ? 14 : 16, bodyHeight / 2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "rgba(220, 244, 133, .45)";
-        ctx.beginPath();
-        ctx.arc(x - 3, y - 4, 3, 0, Math.PI * 2);
-        ctx.fill();
+        left: $("leftButton"),
+        right: $("rightButton"),
+        jump: $("jumpButton"),
+        slide: $("slideButton")
+    };
+
+    let engine;
+    let scene;
+    let camera;
+    let player;
+    let playerParts = {};
+
+    let gameState = "ready";
+    let lastTime = 0;
+    let elapsed = 0;
+    let spawnTimer = 0;
+    let sceneryTimer = 0;
+    let radioTimer = 0;
+    let toastTimer = 0;
+    let eventTimer = 0;
+
+    const lanes = [-2.3, 0, 2.3];
+
+    const game = {
+        lane: 1,
+        targetX: 0,
+        jumpVelocity: 0,
+        sliding: false,
+        slideTimer: 0,
+        invulnerable: 0,
+
+        speed: 13,
+        distance: 0,
+        coins: 0,
+        score: 0,
+        xp: 0,
+        level: 1,
+        health: 100,
+
+        missionTarget: 10,
+        missionCollected: 0,
+
+        obstacles: [],
+        pickups: [],
+        trees: [],
+        decorations: []
+    };
+
+    const materials = {};
+
+    /* =====================================================
+       MATERIALS
+    ===================================================== */
+
+    function makeMaterial(name, color, options = {}) {
+        const material = new BABYLON.StandardMaterial(name, scene);
+
+        material.diffuseColor = BABYLON.Color3.FromHexString(color);
+        material.specularColor = new BABYLON.Color3(0.12, 0.12, 0.12);
+
+        if (options.emissive) {
+            material.emissiveColor =
+                BABYLON.Color3.FromHexString(options.emissive);
+        }
+
+        return material;
     }
 
-    const headX = bodyX + bodyWidth - 8;
-    const headY = sliding ? game.ground - 34 : player.y + 22;
-    ctx.fillStyle = "#83c75c";
-    ctx.beginPath();
-    ctx.ellipse(headX, headY, 22, sliding ? 15 : 19, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#fff8df";
-    ctx.beginPath();
-    ctx.arc(headX + 8, headY - 5, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#243d32";
-    ctx.beginPath();
-    ctx.arc(headX + 10, headY - 5, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#426e3d";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(headX + 15, headY + 6);
-    ctx.quadraticCurveTo(headX + 22, headY + 10, headX + 27, headY + 6);
-    ctx.stroke();
-}
+    function createMaterials() {
+        materials.grass = makeMaterial("forestGround", "#315d35");
+        materials.path = makeMaterial("forestTrail", "#98774e");
+        materials.pathEdge = makeMaterial("pathEdge", "#c3a06a");
 
-function drawAdam() {
-    const x = Math.max(10, game.player.x - 83);
-    const y = game.ground - 47 + Math.sin(game.elapsed * 13) * 2;
-    ctx.fillStyle = "rgba(38, 67, 45, .18)";
-    ctx.beginPath();
-    ctx.ellipse(x + 24, game.ground - 3, 24, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#755b49";
-    ctx.lineWidth = 7;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(x + 15, y + 30);
-    ctx.lineTo(x + 11 + Math.sin(game.elapsed * 12) * 4, game.ground - 3);
-    ctx.moveTo(x + 31, y + 30);
-    ctx.lineTo(x + 35 - Math.sin(game.elapsed * 12) * 4, game.ground - 3);
-    ctx.stroke();
-    ctx.fillStyle = "#dc9a66";
-    ctx.beginPath();
-    ctx.arc(x + 24, y + 8, 11, 0, Math.PI * 2);
-    ctx.fill();
-    roundedRect(x + 12, y + 19, 24, 26, 8, "#df6c48");
-    ctx.fillStyle = "#493f35";
-    ctx.beginPath();
-    ctx.arc(x + 21, y + 7, 10, Math.PI, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#44392e";
-    ctx.beginPath();
-    ctx.arc(x + 28, y + 8, 1.5, 0, Math.PI * 2);
-    ctx.fill();
-}
+        materials.trunk = makeMaterial("treeTrunk", "#65442c");
+        materials.leaves = makeMaterial("treeLeaves", "#1d6039");
+        materials.leavesLight = makeMaterial("treeLeavesLight", "#38844a");
 
-function drawObstacle(obstacle) {
-    if (obstacle.type === "log") {
-        roundedRect(obstacle.x, game.ground - obstacle.height, obstacle.width, obstacle.height, 9, "#79563d");
-        roundedRect(obstacle.x + 5, game.ground - obstacle.height + 5, obstacle.width - 10, 7, 4, "#a77a4e");
-        ctx.fillStyle = "#d0a36d";
-        ctx.beginPath();
-        ctx.ellipse(obstacle.x + obstacle.width - 5, game.ground - obstacle.height / 2, 8, 11, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#99734c";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(obstacle.x + obstacle.width - 5, game.ground - obstacle.height / 2, 4, 6, 0, 0, Math.PI * 2);
-        ctx.stroke();
-    } else {
-        ctx.fillStyle = "#6c8045";
-        ctx.beginPath();
-        ctx.moveTo(obstacle.x, obstacle.y);
-        ctx.quadraticCurveTo(obstacle.x + obstacle.width / 2, obstacle.y + 13, obstacle.x + obstacle.width, obstacle.y);
-        ctx.lineTo(obstacle.x + obstacle.width, obstacle.y + obstacle.height);
-        ctx.lineTo(obstacle.x, obstacle.y + obstacle.height);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = "#a9bb60";
-        ctx.beginPath();
-        ctx.moveTo(obstacle.x + 8, obstacle.y + obstacle.height);
-        ctx.lineTo(obstacle.x + 19, obstacle.y + obstacle.height);
-        ctx.lineTo(obstacle.x + 19, obstacle.y + obstacle.height + 9);
-        ctx.lineTo(obstacle.x + 8, obstacle.y + obstacle.height + 5);
-        ctx.fill();
+        materials.rock = makeMaterial("rock", "#777b75");
+        materials.log = makeMaterial("log", "#79502f");
+        materials.branch = makeMaterial("branch", "#9a7043");
+
+        materials.gold = makeMaterial("coin", "#ffc928", {
+            emissive: "#8d6410"
+        });
+
+        materials.rangerClothes = makeMaterial("rangerClothes", "#315b3e");
+        materials.rangerPants = makeMaterial("rangerPants", "#35483b");
+        materials.skin = makeMaterial("rangerSkin", "#bd8965");
+        materials.hat = makeMaterial("rangerHat", "#8a673a");
+        materials.backpack = makeMaterial("backpack", "#9a7540");
+        materials.black = makeMaterial("boots", "#282c27");
+        materials.white = makeMaterial("eyes", "#eeeecc");
+
+        materials.red = makeMaterial("warning", "#b64a35");
+        materials.bush = makeMaterial("bush", "#397a43");
     }
-}
 
-function drawApple(apple) {
-    ctx.fillStyle = "#e45d4d";
-    ctx.beginPath();
-    ctx.arc(apple.x, apple.y, 12, 0, Math.PI * 2);
-    ctx.arc(apple.x + 10, apple.y + 1, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#735338";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(apple.x + 4, apple.y - 10);
-    ctx.lineTo(apple.x + 6, apple.y - 16);
-    ctx.stroke();
-    ctx.fillStyle = "#78a95a";
-    ctx.beginPath();
-    ctx.ellipse(apple.x + 11, apple.y - 13, 6, 3, -0.5, 0, Math.PI * 2);
-    ctx.fill();
-}
+    /* =====================================================
+       SCENE AND CAMERA
+    ===================================================== */
 
-function drawCoin(coin) {
-    ctx.fillStyle = "#b77e29";
-    ctx.beginPath();
-    ctx.arc(coin.x, coin.y, 12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#ffd76a";
-    ctx.beginPath();
-    ctx.arc(coin.x, coin.y - 1, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#e3a83c";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(coin.x, coin.y - 1, 6, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = "#c98c2f";
-    ctx.font = "bold 10px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("✦", coin.x, coin.y + 3);
-}
+    function createScene() {
+        scene = new BABYLON.Scene(engine);
 
-function draw() {
-    if (!game.width || !game.height) return;
-    drawBackground();
-    game.obstacles.forEach(drawObstacle);
-    game.apples.forEach(drawApple);
-    game.pickups.forEach(drawCoin);
-    drawAdam();
-    drawSnake();
-    if (game.state === "paused") {
-        ctx.fillStyle = "rgba(24, 52, 43, .22)";
-        ctx.fillRect(0, 0, game.width, game.height);
-        ctx.fillStyle = "#fff8e9";
-        ctx.font = "700 30px 'Trebuchet MS', sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("PAUSED", game.width / 2, game.height / 2);
+        scene.clearColor = new BABYLON.Color4(0.57, 0.75, 0.69, 1);
+        scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
+        scene.fogDensity = 0.006;
+        scene.fogColor = new BABYLON.Color3(0.57, 0.75, 0.69);
+
+        camera = new BABYLON.FollowCamera(
+            "rangerCamera",
+            new BABYLON.Vector3(0, 5, -11),
+            scene
+        );
+
+        camera.radius = 12;
+        camera.heightOffset = 4.5;
+        camera.rotationOffset = 0;
+        camera.cameraAcceleration = 0.06;
+        camera.maxCameraSpeed = 30;
+        camera.lockedTarget = null;
+
+        camera.inputs.clear();
+        scene.activeCamera = camera;
+
+        const ambient = new BABYLON.HemisphericLight(
+            "forestAmbient",
+            new BABYLON.Vector3(0, 1, 0),
+            scene
+        );
+
+        ambient.intensity = 0.85;
+
+        const sunlight = new BABYLON.DirectionalLight(
+            "forestSun",
+            new BABYLON.Vector3(-0.4, -1, 0.5),
+            scene
+        );
+
+        sunlight.intensity = 0.75;
+
+        createMaterials();
+        createEnvironment();
+        createPlayer();
+
+        camera.lockedTarget = player;
+
+        return scene;
     }
-}
 
-function addExperience(amount) {
-    game.xp += amount;
-    if (game.xp >= 100) {
-        game.xp -= 100;
-        game.level += 1;
-        game.speed += 22;
-        levelLabel.textContent = `LVL ${game.level}`;
-        showToast(`LEVEL UP!  Speed +`);
-    }
-    xpFill.style.width = `${game.xp}%`;
-}
+    /* =====================================================
+       ENVIRONMENT
+    ===================================================== */
 
-function showToast(message) {
-    toast.textContent = message;
-    toast.classList.add("visible");
-    game.toastTimer = 1.2;
-}
+    function createEnvironment() {
+        const ground = BABYLON.MeshBuilder.CreateGround(
+            "forestGround",
+            { width: 200, height: 200 },
+            scene
+        );
 
-function startGame() {
-    game.state = "running";
-    game.elapsed = 0;
-    game.distance = 0;
-    game.coins = 0;
-    game.xp = 0;
-    game.level = 1;
-    game.speed = 300;
-    game.sceneryOffset = 0;
-    game.obstacleTimer = 1.6;
-    game.appleTimer = 1.1;
-    game.coinTimer = 2.1;
-    game.obstacles = [];
-    game.apples = [];
-    game.pickups = [];
-    game.player.y = game.ground - 66;
-    game.player.velocityY = 0;
-    game.player.sliding = false;
-    scoreValue.textContent = "0";
-    coinValue.textContent = "0";
-    xpFill.style.width = "0%";
-    levelLabel.textContent = "LVL 1";
-    introPanel.hidden = true;
-    endPanel.hidden = true;
-    pauseButton.hidden = false;
-    pauseButton.textContent = "Ⅱ";
-    pauseButton.setAttribute("aria-label", "Pause game");
-    game.lastTime = performance.now();
-}
+        ground.position.z = 50;
+        ground.material = materials.grass;
 
-function endGame() {
-    game.state = "over";
-    document.getElementById("finalScore").textContent = Math.floor(game.distance).toLocaleString();
-    document.getElementById("finalCoins").textContent = game.coins;
-    document.getElementById("endMessage").textContent = game.distance > 500
-        ? "That was a mighty fine run. Fancy another?"
-        : "Adam caught up this time. Ready for another run?";
-    endPanel.hidden = false;
-    pauseButton.hidden = true;
-}
+        const path = BABYLON.MeshBuilder.CreateBox(
+            "forestPath",
+            { width: 8, height: 0.12, depth: 200 },
+            scene
+        );
 
-function jump() {
-    if (game.state === "ready" || game.state === "over") {
-        startGame();
-        return;
-    }
-    if (game.state !== "running" || game.player.y < game.ground - 66) return;
-    game.player.sliding = false;
-    game.player.velocityY = -610;
-}
+        path.position.set(0, 0.02, 50);
+        path.material = materials.path;
 
-function slide() {
-    if (game.state !== "running") return;
-    game.player.sliding = true;
-    game.player.slideTimer = 0.62;
-}
+        for (let side of [-1, 1]) {
+            const edge = BABYLON.MeshBuilder.CreateBox(
+                "pathBorder",
+                { width: 0.22, height: 0.18, depth: 200 },
+                scene
+            );
 
-function update(delta) {
-    game.elapsed += delta;
-    game.distance += delta * (game.speed / 10);
-    game.sceneryOffset += game.speed * delta;
-    scoreValue.textContent = Math.floor(game.distance).toLocaleString();
+            edge.position.set(side * 4, 0.08, 50);
+            edge.material = materials.pathEdge;
+        }
 
-    const player = game.player;
-    if (player.y < game.ground - 66 || player.velocityY < 0) {
-        player.velocityY += 1550 * delta;
-        player.y += player.velocityY * delta;
-        if (player.y >= game.ground - 66) {
-            player.y = game.ground - 66;
-            player.velocityY = 0;
+        for (let i = 0; i < 32; i++) {
+            createTree(-1, 10 + i * 5);
+            createTree(1, 12 + i * 5);
+        }
+
+        for (let i = 0; i < 24; i++) {
+            createBush(
+                (Math.random() > 0.5 ? 1 : -1) *
+                (5 + Math.random() * 5),
+                Math.random() * 120
+            );
         }
     }
-    if (player.slideTimer > 0) {
-        player.slideTimer -= delta;
-        if (player.slideTimer <= 0) player.sliding = false;
+
+    function createTree(side, z) {
+        const root = new BABYLON.TransformNode("forestTree", scene);
+
+        const x = side * (6 + Math.random() * 8);
+
+        root.position.set(x, 0, z);
+
+        const height = 3 + Math.random() * 3;
+
+        const trunk = BABYLON.MeshBuilder.CreateCylinder(
+            "treeTrunk",
+            {
+                height,
+                diameterTop: 0.25,
+                diameterBottom: 0.55
+            },
+            scene
+        );
+
+        trunk.position.y = height / 2;
+        trunk.parent = root;
+        trunk.material = materials.trunk;
+
+        const leaves = BABYLON.MeshBuilder.CreateSphere(
+            "treeCrown",
+            {
+                diameter: 3 + Math.random() * 1.5,
+                segments: 5
+            },
+            scene
+        );
+
+        leaves.position.y = height + 1;
+        leaves.parent = root;
+        leaves.material =
+            Math.random() > 0.5
+                ? materials.leaves
+                : materials.leavesLight;
+
+        game.trees.push(root);
+
+        return root;
     }
 
-    game.obstacleTimer -= delta;
-    if (game.obstacleTimer <= 0) {
-        const log = Math.random() < 0.58;
-        game.obstacles.push(log
-            ? { type: "log", x: game.width + 30, width: 47, height: 43 }
-            : { type: "branch", x: game.width + 30, width: 92, height: 24, y: game.ground - 112 });
-        game.obstacleTimer = Math.max(1.05, 1.9 - game.elapsed / 100) + Math.random() * 0.75;
-    }
-    game.appleTimer -= delta;
-    if (game.appleTimer <= 0) {
-        game.apples.push({ x: game.width + 20, y: game.ground - 31 - Math.random() * 80 });
-        game.appleTimer = 1.2 + Math.random() * 1.3;
-    }
-    game.coinTimer -= delta;
-    if (game.coinTimer <= 0) {
-        game.pickups.push({ x: game.width + 20, y: game.ground - 38 - Math.random() * 75 });
-        game.coinTimer = 2 + Math.random() * 1.8;
+    function createBush(x, z) {
+        const bush = BABYLON.MeshBuilder.CreateSphere(
+            "forestBush",
+            {
+                diameter: 1.2 + Math.random(),
+                segments: 5
+            },
+            scene
+        );
+
+        bush.position.set(x, 0.5, z);
+        bush.material = materials.bush;
+
+        game.decorations.push(bush);
     }
 
-    const movement = game.speed * delta;
-    game.obstacles = game.obstacles.filter(obstacle => obstacle.x + obstacle.width > -10);
-    game.apples = game.apples.filter(apple => apple.x > -20);
-    game.pickups = game.pickups.filter(coin => coin.x > -20);
-    game.obstacles.forEach(obstacle => { obstacle.x -= movement; });
-    game.apples.forEach(apple => { apple.x -= movement; });
-    game.pickups.forEach(coin => { coin.x -= movement; });
+    /* =====================================================
+       PLAYER CHARACTER
+    ===================================================== */
 
-    const playerLeft = player.x + 14;
-    const playerRight = player.x + 78;
-    const playerTop = player.sliding ? game.ground - 35 : player.y + 14;
-    const playerBottom = player.sliding ? game.ground - 3 : player.y + 61;
-    for (const obstacle of game.obstacles) {
-        const obstacleLeft = obstacle.x + 5;
-        const obstacleRight = obstacle.x + obstacle.width - 5;
-        const obstacleTop = obstacle.type === "log" ? game.ground - obstacle.height + 5 : obstacle.y + 13;
-        const obstacleBottom = obstacle.type === "log" ? game.ground : obstacle.y + obstacle.height;
-        if (playerRight > obstacleLeft && playerLeft < obstacleRight
-            && playerBottom > obstacleTop && playerTop < obstacleBottom) {
+    function createPlayer() {
+        player = new BABYLON.TransformNode("rangerPlayer", scene);
+
+        player.position.set(0, 0, 0);
+
+        const torso = BABYLON.MeshBuilder.CreateBox(
+            "rangerTorso",
+            { width: 0.85, height: 1.15, depth: 0.48 },
+            scene
+        );
+
+        torso.position.y = 1.55;
+        torso.parent = player;
+        torso.material = materials.rangerClothes;
+
+        const head = BABYLON.MeshBuilder.CreateSphere(
+            "rangerHead",
+            { diameter: 0.65, segments: 12 },
+            scene
+        );
+
+        head.position.y = 2.48;
+        head.parent = player;
+        head.material = materials.skin;
+
+        const hat = BABYLON.MeshBuilder.CreateCylinder(
+            "rangerHat",
+            {
+                height: 0.16,
+                diameterTop: 0.55,
+                diameterBottom: 0.9
+            },
+            scene
+        );
+
+        hat.position.y = 2.85;
+        hat.parent = player;
+        hat.material = materials.hat;
+
+        const backpack = BABYLON.MeshBuilder.CreateBox(
+            "rangerBackpack",
+            { width: 0.55, height: 0.75, depth: 0.3 },
+            scene
+        );
+
+        backpack.position.set(0, 1.65, -0.35);
+        backpack.parent = player;
+        backpack.material = materials.backpack;
+
+        const leftLeg = BABYLON.MeshBuilder.CreateBox(
+            "leftLeg",
+            { width: 0.27, height: 0.8, depth: 0.3 },
+            scene
+        );
+
+        leftLeg.position.set(-0.23, 0.48, 0);
+        leftLeg.parent = player;
+        leftLeg.material = materials.rangerPants;
+
+        const rightLeg = BABYLON.MeshBuilder.CreateBox(
+            "rightLeg",
+            { width: 0.27, height: 0.8, depth: 0.3 },
+            scene
+        );
+
+        rightLeg.position.set(0.23, 0.48, 0);
+        rightLeg.parent = player;
+        rightLeg.material = materials.rangerPants;
+
+        const leftBoot = BABYLON.MeshBuilder.CreateBox(
+            "leftBoot",
+            { width: 0.32, height: 0.2, depth: 0.48 },
+            scene
+        );
+
+        leftBoot.position.set(-0.23, 0.12, 0.08);
+        leftBoot.parent = player;
+        leftBoot.material = materials.black;
+
+        const rightBoot = BABYLON.MeshBuilder.CreateBox(
+            "rightBoot",
+            { width: 0.32, height: 0.2, depth: 0.48 },
+            scene
+        );
+
+        rightBoot.position.set(0.23, 0.12, 0.08);
+        rightBoot.parent = player;
+        rightBoot.material = materials.black;
+
+        const leftArm = BABYLON.MeshBuilder.CreateBox(
+            "leftArm",
+            { width: 0.25, height: 0.85, depth: 0.25 },
+            scene
+        );
+
+        leftArm.position.set(-0.58, 1.55, 0);
+        leftArm.parent = player;
+        leftArm.material = materials.rangerClothes;
+
+        const rightArm = BABYLON.MeshBuilder.CreateBox(
+            "rightArm",
+            { width: 0.25, height: 0.85, depth: 0.25 },
+            scene
+        );
+
+        rightArm.position.set(0.58, 1.55, 0);
+        rightArm.parent = player;
+        rightArm.material = materials.rangerClothes;
+
+        playerParts = {
+            torso,
+            head,
+            hat,
+            backpack,
+            leftLeg,
+            rightLeg,
+            leftArm,
+            rightArm
+        };
+    }
+
+    function animatePlayer() {
+        if (!player) return;
+
+        const running = gameState === "running";
+
+        if (running && !game.sliding && game.jumpVelocity === 0) {
+            const swing = Math.sin(elapsed * 11) * 0.45;
+
+            playerParts.leftLeg.rotation.x = swing;
+            playerParts.rightLeg.rotation.x = -swing;
+
+            playerParts.leftArm.rotation.x = -swing;
+            playerParts.rightArm.rotation.x = swing;
+        } else {
+            playerParts.leftLeg.rotation.x = 0;
+            playerParts.rightLeg.rotation.x = 0;
+            playerParts.leftArm.rotation.x = 0;
+            playerParts.rightArm.rotation.x = 0;
+        }
+
+        if (game.sliding) {
+            playerParts.torso.scaling.y = 0.65;
+            playerParts.head.position.y = 1.8;
+            playerParts.hat.position.y = 2.15;
+            playerParts.backpack.position.y = 1.25;
+        } else {
+            playerParts.torso.scaling.y = 1;
+            playerParts.head.position.y = 2.48;
+            playerParts.hat.position.y = 2.85;
+            playerParts.backpack.position.y = 1.65;
+        }
+    }
+
+    /* =====================================================
+       OBSTACLES
+    ===================================================== */
+
+    function createObstacle() {
+        const lane = Math.floor(Math.random() * 3);
+        const type = Math.random();
+
+        let mesh;
+
+        if (type < 0.4) {
+            mesh = BABYLON.MeshBuilder.CreateSphere(
+                "rockObstacle",
+                { diameter: 1.5, segments: 5 },
+                scene
+            );
+
+            mesh.position.y = 0.65;
+            mesh.material = materials.rock;
+            mesh.metadata = { type: "rock" };
+
+        } else if (type < 0.75) {
+            mesh = BABYLON.MeshBuilder.CreateBox(
+                "fallenLog",
+                { width: 2, height: 0.75, depth: 0.8 },
+                scene
+            );
+
+            mesh.position.y = 0.4;
+            mesh.material = materials.log;
+            mesh.metadata = { type: "log" };
+
+        } else {
+            mesh = BABYLON.MeshBuilder.CreateBox(
+                "lowBranch",
+                { width: 2, height: 0.35, depth: 0.6 },
+                scene
+            );
+
+            mesh.position.y = 1.8;
+            mesh.material = materials.branch;
+            mesh.metadata = { type: "branch" };
+        }
+
+        mesh.position.x = lanes[lane];
+        mesh.position.z = 55;
+
+        game.obstacles.push(mesh);
+    }
+
+    /* =====================================================
+       COINS AND WILDLIFE RESCUE
+    ===================================================== */
+
+    function createCoin() {
+        const lane = Math.floor(Math.random() * 3);
+
+        const coin = BABYLON.MeshBuilder.CreateCylinder(
+            "goldCoin",
+            {
+                height: 0.12,
+                diameter: 0.7,
+                tessellation: 20
+            },
+            scene
+        );
+
+        coin.rotation.x = Math.PI / 2;
+        coin.position.set(lanes[lane], 1.2, 55);
+        coin.material = materials.gold;
+
+        coin.metadata = { type: "coin" };
+
+        game.pickups.push(coin);
+    }
+
+    function createRescue() {
+        const lane = Math.floor(Math.random() * 3);
+
+        const animal = BABYLON.MeshBuilder.CreateSphere(
+            "wildlifeRescue",
+            { diameter: 1.1, segments: 8 },
+            scene
+        );
+
+        animal.position.set(lanes[lane], 0.6, 55);
+        animal.material = materials.skin;
+
+        animal.metadata = { type: "rescue" };
+
+        game.pickups.push(animal);
+    }
+
+    /* =====================================================
+       GAME UI
+    ===================================================== */
+
+    function updateUI() {
+        ui.distance.textContent = Math.floor(game.distance);
+        ui.coins.textContent = game.coins;
+        ui.score.textContent = game.score;
+
+        ui.level.textContent = `LEVEL ${game.level}`;
+        ui.xpLabel.textContent = `${game.xp} XP`;
+
+        ui.xp.style.width = `${Math.min(game.xp, 100)}%`;
+
+        ui.health.textContent = `${Math.max(0, game.health)}%`;
+        ui.healthFill.style.width = `${Math.max(0, game.health)}%`;
+
+        ui.missionProgress.textContent =
+            `${game.missionCollected} / ${game.missionTarget}`;
+    }
+
+    function showToast(message) {
+        ui.toast.textContent = message;
+        ui.toast.classList.add("show");
+
+        clearTimeout(toastTimer);
+
+        toastTimer = setTimeout(() => {
+            ui.toast.classList.remove("show");
+        }, 1800);
+    }
+
+    function showEvent(title, message) {
+        ui.eventTitle.textContent = title;
+        ui.eventMessage.textContent = message;
+        ui.event.hidden = false;
+
+        clearTimeout(eventTimer);
+
+        eventTimer = setTimeout(() => {
+            ui.event.hidden = true;
+        }, 3500);
+    }
+
+    function showRadio(message) {
+        ui.radioMessage.textContent = message;
+        ui.radio.hidden = false;
+
+        setTimeout(() => {
+            ui.radio.hidden = true;
+        }, 4500);
+    }
+
+    function addXP(amount) {
+        game.xp += amount;
+
+        while (game.xp >= 100) {
+            game.xp -= 100;
+            game.level++;
+
+            game.speed += 0.7;
+
+            showToast(`LEVEL UP! LEVEL ${game.level}`);
+            showEvent(
+                "RANGER LEVEL UP",
+                "Your experience in the forest is growing."
+            );
+        }
+
+        updateUI();
+    }
+
+    function collectCoin() {
+        game.coins++;
+        game.score += 10;
+        game.missionCollected++;
+
+        addXP(5);
+
+        if (game.missionCollected >= game.missionTarget) {
+            game.missionCollected = 0;
+            game.missionTarget += 5;
+
+            game.score += 100;
+            addXP(25);
+
+            showToast("MISSION COMPLETED!");
+            showRadio("Excellent work, Ranger. Keep exploring.");
+        }
+
+        updateUI();
+    }
+
+    /* =====================================================
+       PLAYER MOVEMENT
+    ===================================================== */
+
+    function moveLeft() {
+        if (gameState !== "running") return;
+
+        game.lane = Math.max(0, game.lane - 1);
+        game.targetX = lanes[game.lane];
+    }
+
+    function moveRight() {
+        if (gameState !== "running") return;
+
+        game.lane = Math.min(2, game.lane + 1);
+        game.targetX = lanes[game.lane];
+    }
+
+    function jump() {
+        if (gameState !== "running") return;
+        if (game.jumpVelocity !== 0 || game.sliding) return;
+
+        game.jumpVelocity = 9.5;
+    }
+
+    function slide() {
+        if (gameState !== "running") return;
+        if (game.sliding || game.jumpVelocity !== 0) return;
+
+        game.sliding = true;
+        game.slideTimer = 0.85;
+    }
+
+    function updatePlayer(dt) {
+        player.position.x +=
+            (game.targetX - player.position.x) *
+            Math.min(1, dt * 12);
+
+        if (game.jumpVelocity !== 0 || player.position.y > 0) {
+            game.jumpVelocity -= 23 * dt;
+
+            player.position.y += game.jumpVelocity * dt;
+
+            if (player.position.y <= 0) {
+                player.position.y = 0;
+                game.jumpVelocity = 0;
+            }
+        }
+
+        if (game.sliding) {
+            game.slideTimer -= dt;
+
+            if (game.slideTimer <= 0) {
+                game.sliding = false;
+            }
+        }
+
+        if (game.invulnerable > 0) {
+            game.invulnerable -= dt;
+        }
+
+        animatePlayer();
+    }
+
+    /* =====================================================
+       COLLISIONS
+    ===================================================== */
+
+    function damagePlayer() {
+        if (game.invulnerable > 0) return;
+
+        game.health -= 35;
+        game.invulnerable = 1.2;
+
+        showToast("WATCH OUT! YOU WERE HIT.");
+        showEvent(
+            "FOREST HAZARD",
+            "Be careful, Ranger. Watch the trail ahead."
+        );
+
+        updateUI();
+
+        if (game.health <= 0) {
+            game.health = 0;
+            updateUI();
             endGame();
+        }
+    }
+
+    function checkCollisions() {
+        if (gameState !== "running") return;
+
+        for (let i = game.obstacles.length - 1; i >= 0; i--) {
+            const obstacle = game.obstacles[i];
+
+            const closeZ = Math.abs(obstacle.position.z) < 1.1;
+            const closeX = Math.abs(
+                obstacle.position.x - player.position.x
+            ) < 1.05;
+
+            if (closeZ && closeX) {
+                const type = obstacle.metadata.type;
+
+                const avoided =
+                    (type === "branch" && game.sliding) ||
+                    (type !== "branch" && player.position.y > 0.8);
+
+                if (!avoided) {
+                    damagePlayer();
+                }
+
+                obstacle.dispose();
+                game.obstacles.splice(i, 1);
+            }
+        }
+
+        for (let i = game.pickups.length - 1; i >= 0; i--) {
+            const pickup = game.pickups[i];
+
+            const closeZ = Math.abs(pickup.position.z) < 1.3;
+            const closeX = Math.abs(
+                pickup.position.x - player.position.x
+            ) < 1.1;
+
+            if (closeZ && closeX) {
+                const type = pickup.metadata.type;
+
+                if (type === "coin") {
+                    collectCoin();
+                    showToast("+10 POINTS");
+                } else if (type === "rescue") {
+                    game.score += 100;
+                    addXP(30);
+
+                    showToast("WILDLIFE RESCUED!");
+                    showRadio(
+                        "Ranger, thank you for protecting our wildlife."
+                    );
+
+                    showEvent(
+                        "RESCUE SUCCESSFUL",
+                        "A forest animal has been safely rescued."
+                    );
+                }
+
+                pickup.dispose();
+                game.pickups.splice(i, 1);
+            }
+        }
+    }
+
+    /* =====================================================
+       WORLD MOVEMENT
+    ===================================================== */
+
+    function moveWorld(dt) {
+        const movement = game.speed * dt;
+
+        game.obstacles.forEach((item) => {
+            item.position.z -= movement;
+        });
+
+        game.pickups.forEach((item) => {
+            item.position.z -= movement;
+
+            if (item.metadata.type === "coin") {
+                item.rotation.y += dt * 3;
+            }
+        });
+
+        game.trees.forEach((tree) => {
+            tree.position.z -= movement;
+
+            if (tree.position.z < -15) {
+                tree.position.z += 165;
+            }
+        });
+
+        game.decorations.forEach((item) => {
+            item.position.z -= movement;
+
+            if (item.position.z < -15) {
+                item.position.z += 150;
+            }
+        });
+
+        game.obstacles = game.obstacles.filter((item) => {
+            if (item.position.z < -8) {
+                item.dispose();
+                return false;
+            }
+
+            return true;
+        });
+
+        game.pickups = game.pickups.filter((item) => {
+            if (item.position.z < -8) {
+                item.dispose();
+                return false;
+            }
+
+            return true;
+        });
+    }
+
+    function spawnObjects(dt) {
+        spawnTimer -= dt;
+
+        if (spawnTimer <= 0) {
+            createObstacle();
+
+            if (Math.random() > 0.25) {
+                createCoin();
+            }
+
+            if (Math.random() > 0.94) {
+                createRescue();
+            }
+
+            spawnTimer = Math.max(
+                0.8,
+                1.7 - game.speed * 0.025
+            );
+        }
+    }
+
+    function updateGame(dt) {
+        if (gameState !== "running") return;
+
+        elapsed += dt;
+
+        game.distance += game.speed * dt;
+        game.score += Math.floor(game.speed * dt);
+
+        game.speed = Math.min(25, game.speed + dt * 0.025);
+
+        updatePlayer(dt);
+        moveWorld(dt);
+        spawnObjects(dt);
+        checkCollisions();
+
+        radioTimer += dt;
+
+        if (radioTimer > 35) {
+            radioTimer = 0;
+
+            showRadio(
+                "Forest Control here. Stay alert and keep the trail safe."
+            );
+        }
+
+        sceneryTimer += dt;
+
+        if (sceneryTimer > 12) {
+            sceneryTimer = 0;
+
+            if (Math.random() > 0.5) {
+                showEvent(
+                    "FOREST ACTIVITY",
+                    "You hear movement among the trees."
+                );
+            }
+        }
+
+        updateUI();
+    }
+
+    /* =====================================================
+       GAME STATE
+    ===================================================== */
+
+    function clearObjects() {
+        game.obstacles.forEach((item) => item.dispose());
+        game.pickups.forEach((item) => item.dispose());
+
+        game.obstacles = [];
+        game.pickups = [];
+    }
+
+    function resetGame() {
+        clearObjects();
+
+        game.lane = 1;
+        game.targetX = 0;
+
+        game.jumpVelocity = 0;
+        game.sliding = false;
+        game.slideTimer = 0;
+        game.invulnerable = 0;
+
+        game.speed = 13;
+        game.distance = 0;
+        game.coins = 0;
+        game.score = 0;
+        game.xp = 0;
+        game.level = 1;
+        game.health = 100;
+
+        game.missionTarget = 10;
+        game.missionCollected = 0;
+
+        elapsed = 0;
+        spawnTimer = 0;
+        sceneryTimer = 0;
+        radioTimer = 0;
+
+        player.position.set(0, 0, 0);
+
+        ui.end.hidden = true;
+        ui.pause.hidden = true;
+        ui.intro.hidden = true;
+
+        ui.mission.hidden = false;
+        ui.radio.hidden = true;
+        ui.event.hidden = true;
+
+        ui.missionTitle.textContent = "Collect forest coins";
+        ui.missionDescription.textContent =
+            "Collect 10 coins during your adventure.";
+
+        ui.pauseButton.hidden = false;
+        $("playerHUD").hidden = false;
+
+        document.querySelector(".touch-controls").hidden = false;
+
+        updateUI();
+    }
+
+    function startGame() {
+        resetGame();
+
+        gameState = "running";
+        lastTime = performance.now();
+
+        showToast("YOUR ADVENTURE BEGINS!");
+    }
+
+    function pauseGame() {
+        if (gameState !== "running") return;
+
+        gameState = "paused";
+
+        ui.pause.hidden = false;
+        ui.pauseButton.hidden = true;
+    }
+
+    function resumeGame() {
+        if (gameState !== "paused") return;
+
+        gameState = "running";
+
+        ui.pause.hidden = true;
+        ui.pauseButton.hidden = false;
+
+        lastTime = performance.now();
+    }
+
+    function endGame() {
+        if (gameState === "over") return;
+
+        gameState = "over";
+
+        ui.pause.hidden = true;
+        ui.end.hidden = false;
+
+        ui.pauseButton.hidden = true;
+        ui.mission.hidden = true;
+
+        $("playerHUD").hidden = true;
+
+        ui.finalScore.textContent = game.score;
+        ui.finalCoins.textContent = game.coins;
+        ui.finalDistance.textContent =
+            Math.floor(game.distance);
+
+        ui.endTitle.textContent =
+            game.health <= 0 ? "RUN OVER" : "ADVENTURE ENDED";
+
+        ui.endMessage.textContent =
+            "Your journey through the forest has ended. Try again and beat your record.";
+    }
+
+    /* =====================================================
+       INPUT
+    ===================================================== */
+
+    function setupControls() {
+        window.addEventListener("keydown", (event) => {
+            const key = event.key.toLowerCase();
+
+            if (
+                ["arrowleft", "arrowright", "arrowup", "arrowdown", " "]
+                    .includes(key)
+            ) {
+                event.preventDefault();
+            }
+
+            if (key === "arrowleft" || key === "a") moveLeft();
+            if (key === "arrowright" || key === "d") moveRight();
+
+            if (
+                key === "arrowup" ||
+                key === "w" ||
+                key === " "
+            ) {
+                jump();
+            }
+
+            if (
+                key === "arrowdown" ||
+                key === "s" ||
+                key === "shift"
+            ) {
+                slide();
+            }
+
+            if (key === "escape" || key === "p") {
+                if (gameState === "running") {
+                    pauseGame();
+                } else if (gameState === "paused") {
+                    resumeGame();
+                }
+            }
+        });
+
+        ui.left.addEventListener("click", moveLeft);
+        ui.right.addEventListener("click", moveRight);
+        ui.jump.addEventListener("click", jump);
+        ui.slide.addEventListener("click", slide);
+
+        ui.start.addEventListener("click", startGame);
+        ui.restart.addEventListener("click", startGame);
+
+        ui.pauseButton.addEventListener("click", pauseGame);
+        ui.resume.addEventListener("click", resumeGame);
+        ui.quit.addEventListener("click", endGame);
+
+        let touchStartX = 0;
+        let touchStartY = 0;
+
+        canvas.addEventListener("touchstart", (event) => {
+            if (gameState !== "running") return;
+
+            const touch = event.changedTouches[0];
+
+            touchStartX = touch.clientX;
+            touchStartY = touch.clientY;
+        }, { passive: true });
+
+        canvas.addEventListener("touchend", (event) => {
+            if (gameState !== "running") return;
+
+            const touch = event.changedTouches[0];
+
+            const deltaX = touch.clientX - touchStartX;
+            const deltaY = touch.clientY - touchStartY;
+
+            if (Math.abs(deltaX) > Math.abs(deltaY)) {
+                if (deltaX > 35) moveRight();
+                if (deltaX < -35) moveLeft();
+            } else {
+                if (deltaY < -35) jump();
+                if (deltaY > 35) slide();
+            }
+        }, { passive: true });
+    }
+
+    /* =====================================================
+       RENDER LOOP
+    ===================================================== */
+
+    function renderLoop() {
+        const now = performance.now();
+
+        let dt = (now - lastTime) / 1000;
+
+        lastTime = now;
+
+        dt = Math.min(dt, 0.05);
+
+        updateGame(dt);
+
+        if (scene) {
+            scene.render();
+        }
+    }
+
+    /* =====================================================
+       INITIALIZATION
+    ===================================================== */
+
+    function initialize() {
+        if (typeof BABYLON === "undefined") {
+            loadingText.textContent =
+                "Babylon.js could not load. Check your internet connection and refresh.";
+
             return;
         }
-    }
 
-    game.apples = game.apples.filter(apple => {
-        const hit = Math.abs(apple.x + 5 - (player.x + 74)) < 36
-            && Math.abs(apple.y - (player.y + (player.sliding ? 31 : 35))) < 42;
-        if (hit) {
-            addExperience(25);
-            showToast("YUM!  +25 XP");
+        try {
+            engine = new BABYLON.Engine(
+                canvas,
+                true,
+                {
+                    preserveDrawingBuffer: false,
+                    stencil: true,
+                    adaptToDeviceRatio: true
+                }
+            );
+
+            createScene();
+            setupControls();
+
+            loadingScreen.hidden = true;
+
+            $("playerHUD").hidden = true;
+            $("pauseButton").hidden = true;
+
+            document.querySelector(".touch-controls").hidden = true;
+
+            engine.runRenderLoop(renderLoop);
+
+            window.addEventListener("resize", () => {
+                engine.resize();
+            });
+
+        } catch (error) {
+            console.error("Wild Run initialization error:", error);
+
+            loadingText.textContent =
+                "The game could not start. Your browser may not support WebGL.";
         }
-        return !hit;
-    });
-    game.pickups = game.pickups.filter(coin => {
-        const hit = Math.abs(coin.x - (player.x + 72)) < 34
-            && Math.abs(coin.y - (player.y + 34)) < 40;
-        if (hit) {
-            game.coins += 1;
-            coinValue.textContent = game.coins;
-            showToast("NICE FIND!  +1 COIN");
-        }
-        return !hit;
-    });
-
-    if (game.toastTimer > 0) {
-        game.toastTimer -= delta;
-        if (game.toastTimer <= 0) toast.classList.remove("visible");
     }
-}
 
-function frame(timestamp) {
-    const delta = Math.min((timestamp - (game.lastTime || timestamp)) / 1000, 0.04);
-    game.lastTime = timestamp;
-    if (game.state === "running") update(delta);
-    else if (game.state === "ready" || game.state === "over") game.elapsed += delta;
-    draw();
-    requestAnimationFrame(frame);
-}
+    initialize();
 
-document.getElementById("startButton").addEventListener("click", startGame);
-document.getElementById("restartButton").addEventListener("click", startGame);
-document.getElementById("jumpButton").addEventListener("click", jump);
-document.getElementById("slideButton").addEventListener("click", slide);
-pauseButton.addEventListener("click", () => {
-    if (game.state === "running") {
-        game.state = "paused";
-        pauseButton.textContent = "▶";
-        pauseButton.setAttribute("aria-label", "Resume game");
-    } else if (game.state === "paused") {
-        game.state = "running";
-        game.lastTime = performance.now();
-        pauseButton.textContent = "Ⅱ";
-        pauseButton.setAttribute("aria-label", "Pause game");
-    }
-});
-document.addEventListener("keydown", event => {
-    if (event.code === "Space" || event.code === "ArrowUp" || event.code === "KeyW") {
-        event.preventDefault();
-        jump();
-    } else if (event.code === "ArrowDown" || event.code === "ShiftLeft" || event.code === "KeyS") {
-        event.preventDefault();
-        slide();
-    } else if (event.code === "Escape" && game.state === "running") {
-        pauseButton.click();
-    } else if ((event.code === "Escape" || event.code === "Enter") && game.state === "paused") {
-        pauseButton.click();
-    }
-});
-window.addEventListener("resize", resize);
-resize();
-requestAnimationFrame(frame);
+})();
