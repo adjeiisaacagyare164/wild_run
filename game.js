@@ -72,6 +72,7 @@
     let spawnTimer = 0;
     let sceneryTimer = 0;
     let radioTimer = 0;
+    let radioMessageTimer = 0;
     let toastTimer = 0;
     let eventTimer = 0;
 
@@ -474,8 +475,17 @@
        OBSTACLES
     ===================================================== */
 
-    function createObstacle() {
-        const lane = Math.floor(Math.random() * 3);
+    function randomLane(excludedLanes = []) {
+        const availableLanes = lanes
+            .map((_, index) => index)
+            .filter((index) => !excludedLanes.includes(index));
+
+        return availableLanes[
+            Math.floor(Math.random() * availableLanes.length)
+        ];
+    }
+
+    function createObstacle(lane = randomLane()) {
         const type = Math.random();
 
         let mesh;
@@ -524,9 +534,7 @@
        COINS AND WILDLIFE RESCUE
     ===================================================== */
 
-    function createCoin() {
-        const lane = Math.floor(Math.random() * 3);
-
+    function createCoin(lane, z = 55) {
         const coin = BABYLON.MeshBuilder.CreateCylinder(
             "goldCoin",
             {
@@ -538,7 +546,7 @@
         );
 
         coin.rotation.x = Math.PI / 2;
-        coin.position.set(lanes[lane], 1.2, 55);
+        coin.position.set(lanes[lane], 1.2, z);
         coin.material = materials.gold;
 
         coin.metadata = { type: "coin" };
@@ -546,16 +554,14 @@
         game.pickups.push(coin);
     }
 
-    function createRescue() {
-        const lane = Math.floor(Math.random() * 3);
-
+    function createRescue(lane, z = 55) {
         const animal = BABYLON.MeshBuilder.CreateSphere(
             "wildlifeRescue",
             { diameter: 1.1, segments: 8 },
             scene
         );
 
-        animal.position.set(lanes[lane], 0.6, 55);
+        animal.position.set(lanes[lane], 0.6, z);
         animal.material = materials.skin;
 
         animal.metadata = { type: "rescue" };
@@ -611,7 +617,9 @@
         ui.radioMessage.textContent = message;
         ui.radio.hidden = false;
 
-        setTimeout(() => {
+        clearTimeout(radioMessageTimer);
+
+        radioMessageTimer = setTimeout(() => {
             ui.radio.hidden = true;
         }, 4500);
     }
@@ -692,7 +700,7 @@
     function updatePlayer(dt) {
         player.position.x +=
             (game.targetX - player.position.x) *
-            Math.min(1, dt * 12);
+            (1 - Math.exp(-12 * dt));
 
         if (game.jumpVelocity !== 0 || player.position.y > 0) {
             game.jumpVelocity -= 23 * dt;
@@ -769,6 +777,8 @@
 
                 obstacle.dispose();
                 game.obstacles.splice(i, 1);
+
+                if (gameState !== "running") return;
             }
         }
 
@@ -865,19 +875,21 @@
         spawnTimer -= dt;
 
         if (spawnTimer <= 0) {
-            createObstacle();
+            const obstacleLane = randomLane();
+            createObstacle(obstacleLane);
 
-            if (Math.random() > 0.25) {
-                createCoin();
-            }
+            const pickupRoll = Math.random();
+            const pickupLane = randomLane([obstacleLane]);
 
-            if (Math.random() > 0.94) {
-                createRescue();
+            if (pickupRoll > 0.94) {
+                createRescue(pickupLane);
+            } else if (pickupRoll > 0.25) {
+                createCoin(pickupLane);
             }
 
             spawnTimer = Math.max(
-                0.8,
-                1.7 - game.speed * 0.025
+                1.05,
+                1.5 - (game.speed - 13) * 0.035
             );
         }
     }
@@ -887,8 +899,9 @@
 
         elapsed += dt;
 
+        const previousWholeDistance = Math.floor(game.distance);
         game.distance += game.speed * dt;
-        game.score += Math.floor(game.speed * dt);
+        game.score += Math.floor(game.distance) - previousWholeDistance;
 
         game.speed = Math.min(25, game.speed + dt * 0.025);
 
@@ -937,6 +950,9 @@
 
     function resetGame() {
         clearObjects();
+        clearTimeout(toastTimer);
+        clearTimeout(eventTimer);
+        clearTimeout(radioMessageTimer);
 
         game.lane = 1;
         game.targetX = 0;
@@ -964,6 +980,9 @@
 
         player.position.set(0, 0, 0);
 
+        ui.toast.classList.remove("show");
+        ui.event.hidden = true;
+        ui.radio.hidden = true;
         ui.end.hidden = true;
         ui.pause.hidden = true;
         ui.intro.hidden = true;
