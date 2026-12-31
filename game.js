@@ -11,7 +11,6 @@
 
     const canvas = $("gameCanvas");
     const loadingScreen = $("loadingScreen");
-    const loadingText = $("loadingText");
 
     if (!canvas) return;
 
@@ -53,6 +52,7 @@
         finalDistance: $("finalDistance"),
         endTitle: $("endTitle"),
         endMessage: $("endMessage"),
+        engineError: $("engineError"),
 
         left: $("leftButton"),
         right: $("rightButton"),
@@ -1149,9 +1149,11 @@
 
     function initialize() {
         if (typeof BABYLON === "undefined") {
-            loadingText.textContent =
-                "Babylon.js could not load. Check your internet connection and refresh.";
-
+            loadingScreen.hidden = true;
+            ui.engineError.textContent =
+                "The 3D game engine could not load. Check your connection, then refresh to start your adventure.";
+            ui.engineError.hidden = false;
+            ui.start.disabled = true;
             return;
         }
 
@@ -1185,8 +1187,11 @@
         } catch (error) {
             console.error("Wild Run initialization error:", error);
 
-            loadingText.textContent =
-                "The game could not start. Your browser may not support WebGL.";
+            loadingScreen.hidden = true;
+            ui.engineError.textContent =
+                "The game could not start. Check your connection or browser's WebGL support, then refresh.";
+            ui.engineError.hidden = false;
+            ui.start.disabled = true;
         }
     }
 

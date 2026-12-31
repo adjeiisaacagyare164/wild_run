@@ -84,7 +84,7 @@
     </header>
 
     <!-- PLAYER STATUS -->
-    <section id="playerHUD" class="player-hud" aria-label="Player status">
+    <section id="playerHUD" class="player-hud" aria-label="Player status" hidden>
 
         <div class="level-information">
             <span id="levelLabel">LEVEL 1</span>
@@ -147,6 +147,8 @@
             Step into the wilderness. Explore dangerous forest trails,
             overcome unexpected challenges and protect wildlife.
         </p>
+
+        <p id="engineError" class="engine-error" role="status" hidden></p>
 
         <div class="game-features">
 
@@ -250,7 +252,7 @@
     </section>
 
     <!-- MOBILE GAME CONTROLS -->
-    <nav class="touch-controls" aria-label="Game controls">
+    <nav class="touch-controls" aria-label="Game controls" hidden>
 
         <div class="movement-controls">
 
